@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<title>Path to Mastery</title>
+<meta name="theme-color" content="#08110F" />
+<link rel="manifest" href="./manifest.json" />
+<link rel="apple-touch-icon" href="./icon-192.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Mastery" />
+<style>html,body{margin:0;background:#08110F;-webkit-tap-highlight-color:transparent}#root{min-height:100vh}</style>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js" crossorigin></script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useMemo, useRef } = React;
+
+const Svg = ({ size = 24, style, children }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={style}>{children}</svg>
+);
+const Plus = (p) => <Svg {...p}><line x1="5" y1="12" x2="19" y2="12"/><line x1="12" y1="5" x2="12" y2="19"/></Svg>;
+const Trash2 = (p) => <Svg {...p}><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></Svg>;
+const Flame = (p) => <Svg {...p}><path d="M12 2c1.5 3 4 4.5 4 8a4 4 0 0 1-8 0c0-1.5 .7-2.7 1.6-3.6C10 8 11 6.5 12 2z"/></Svg>;
+const TrendingUp = (p) => <Svg {...p}><polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/></Svg>;
+const CalendarClock = (p) => <Svg {...p}><rect x="3" y="4" width="18" height="17" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/><circle cx="12" cy="15" r="3.2"/><line x1="12" y1="14" x2="12" y2="15.4"/><line x1="12" y1="15.4" x2="13" y2="16"/></Svg>;
+const Sparkles = (p) => <Svg {...p}><path d="M12 3l1.6 4.9L18.5 9.5 13.6 11 12 16l-1.6-5L5.5 9.5 10.4 7.9z"/></Svg>;
+const SettingsIcon = (p) => <Svg {...p}><circle cx="12" cy="12" r="3"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="4.5" y1="4.5" x2="6.6" y2="6.6"/><line x1="17.4" y1="17.4" x2="19.5" y2="19.5"/><line x1="4.5" y1="19.5" x2="6.6" y2="17.4"/><line x1="17.4" y1="6.6" x2="19.5" y2="4.5"/></Svg>;
+const Check = (p) => <Svg {...p}><polyline points="20 6 9 17 4 12"/></Svg>;
+const Lock = (p) => <Svg {...p}><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></Svg>;
+const ChevronLeft = (p) => <Svg {...p}><polyline points="15 18 9 12 15 6"/></Svg>;
+const ChevronRight = (p) => <Svg {...p}><polyline points="9 18 15 12 9 6"/></Svg>;
+
+
+const GOAL_DEFAULT = 10000;
+const BASELINE_DEFAULT = 40;
+const STORAGE_KEY = 'mastery:state:v1';
+const CATEGORIES = ['Working with Claude', 'Studying', 'Building', 'Other'];
+const CAT_COLOR = {
+  'Working with Claude': '#E0A04D',
+  'Studying': '#7FB069',
+  'Building': '#6BA8C9',
+  'Other': '#9a9087',
+};
+const DAY = 86400000;
+
+// ---- progression math ----
+// hours -> level. cost to go from level L to L+1 is 0.5*L hours.
+// cumulative hours to reach level L = 0.25*(L-1)*L. Cheap early, ~level 200 at 10,000 hrs.
+const levelFromHours = (h) => (h <= 0 ? 1 : Math.floor((1 + Math.sqrt(1 + 16 * h)) / 2));
+const hoursForLevel = (L) => 0.25 * (L - 1) * L;
+const costOfLevel = (L) => 0.5 * L;
+
+const STAGES = [
+  { min: 1, name: 'Larva', body: '#4A6862', glow: '#2DD4BF' },
+  { min: 3, name: 'Whelp', body: '#2FA593', glow: '#2DD4BF' },
+  { min: 6, name: 'Brute', body: '#2A8E80', glow: '#6FF0DF' },
+  { min: 12, name: 'Stalker', body: '#247A70', glow: '#6FF0DF' },
+  { min: 21, name: 'Ravager', body: '#1F6A62', glow: '#8CF5E7' },
+  { min: 38, name: 'Warbeast', body: '#1C5E58', glow: '#A6F8EC' },
+  { min: 60, name: 'Juggernaut', body: '#19524E', glow: '#BEFAF1' },
+  { min: 95, name: 'Warlord', body: '#174A47', glow: '#D6FCF6' },
+  { min: 141, name: 'Behemoth', body: '#143F3D', glow: '#E8FEFB' },
+  { min: 200, name: 'Apex Predator', body: '#0F3433', glow: '#FFFFFF' },
+];
+const stageFor = (lvl) => STAGES.reduce((acc, s) => (lvl >= s.min ? s : acc), STAGES[0]);
+
+const UNLOCKS = [
+  { lv: 2, key: 'awake', label: 'Eyes ignite' },
+  { lv: 3, key: 'tail', label: 'Tail emerges' },
+  { lv: 4, key: 'fangs', label: 'Razor fangs' },
+  { lv: 5, key: 'claws', label: 'Digging claws' },
+  { lv: 6, key: 'quills', label: 'Quills break through' },
+  { lv: 9, key: 'horns', label: 'Brow horns' },
+  { lv: 13, key: 'broaden', label: 'Body broadens' },
+  { lv: 16, key: 'tailspikes', label: 'Tail spikes' },
+  { lv: 21, key: 'mane2', label: 'Quill mane thickens' },
+  { lv: 25, key: 'bigclaws', label: 'Curved claws' },
+  { lv: 31, key: 'shoulderquills', label: 'Shoulder quills' },
+  { lv: 38, key: 'bulk', label: 'Muscle bulk' },
+  { lv: 48, key: 'jawspikes', label: 'Jaw spikes' },
+  { lv: 56, key: 'hugeclaws', label: 'Slashing claws' },
+  { lv: 70, key: 'spineridge', label: 'Armored spine' },
+  { lv: 90, key: 'aura', label: 'Battle aura' },
+  { lv: 120, key: 'quills3', label: 'Full quill fan' },
+  { lv: 160, key: 'apexspikes', label: 'Apex spikes' },
+  { lv: 200, key: 'apex', label: 'Apex predator' },
+];
+
+function fmt(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+function parseDate(s) { const [y, m, dd] = s.split('-').map(Number); return new Date(y, m - 1, dd); }
+function todayStr() { return fmt(new Date()); }
+function prettyDate(s) { return parseDate(s).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }
+const round1 = (n) => Math.round(n * 10) / 10;
+
+const C = {
+  bg: '#08110F', bg2: '#0D1B19', card: '#10211E', cardHi: '#163029',
+  line: '#1F423A', text: '#E4F2EE', mute: '#8AAAA3', faint: '#577A72',
+  accent: '#2DD4BF', accentHi: '#6FF0DF',
+};
+
+function MasteryTracker() {
+  const [entries, setEntries] = useState([]);
+  const [baseline, setBaseline] = useState(BASELINE_DEFAULT);
+  const [goal, setGoal] = useState(GOAL_DEFAULT);
+  const [loaded, setLoaded] = useState(false);
+
+  const [hours, setHours] = useState('');
+  const [date, setDate] = useState(todayStr());
+  const [category, setCategory] = useState(CATEGORIES[0]);
+  const [note, setNote] = useState('');
+  const [showSettings, setShowSettings] = useState(false);
+  const [calMonth, setCalMonth] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
+  const [celebrate, setCelebrate] = useState(null);
+  const [storageOk, setStorageOk] = useState(true);
+  const [importText, setImportText] = useState('');
+  const [ioMsg, setIoMsg] = useState('');
+  const ackLevel = useRef(null);
+
+  useEffect(() => {
+    (async () => {
+      let ok = false;
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          ok = true;
+          try {
+            const raw = localStorage.getItem(STORAGE_KEY); const r = raw ? { value: raw } : null;
+            if (r && r.value) {
+              const d = JSON.parse(r.value);
+              if (typeof d.baseline === 'number') setBaseline(d.baseline);
+              if (typeof d.goal === 'number') setGoal(d.goal);
+              if (Array.isArray(d.entries)) setEntries(d.entries);
+            }
+          } catch (e) { /* key not set yet */ }
+        }
+      } catch (e) { ok = false; }
+      setStorageOk(ok);
+      setLoaded(true);
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!loaded) return;
+    (async () => {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ baseline, goal, entries })); } catch (e) {}
+    })();
+  }, [entries, baseline, goal, loaded]);
+
+  const s = useMemo(() => {
+    const logged = entries.reduce((a, e) => a + (Number(e.hours) || 0), 0);
+    const total = baseline + logged;
+    const level = levelFromHours(total);
+    const stage = stageFor(level);
+    const intoLevel = total - hoursForLevel(level);
+    const need = costOfLevel(level);
+    const levelPct = Math.max(0, Math.min(100, (intoLevel / need) * 100));
+
+    const now = new Date();
+    const weekStart = fmt(new Date(now.getTime() - 6 * DAY));
+    const weekHours = entries.filter((e) => e.date >= weekStart).reduce((a, e) => a + (Number(e.hours) || 0), 0);
+
+    const daySet = new Set(entries.map((e) => e.date));
+    let streak = 0, cur = new Date(); cur.setHours(0, 0, 0, 0);
+    if (!daySet.has(fmt(cur)) && daySet.has(fmt(new Date(cur - DAY)))) cur = new Date(cur - DAY);
+    while (daySet.has(fmt(cur))) { streak++; cur = new Date(cur - DAY); }
+
+    let weeklyAvg = 0;
+    if (entries.length && logged > 0) {
+      const first = Math.min(...entries.map((e) => parseDate(e.date).getTime()));
+      const span = Math.max(1, Math.round((Date.now() - first) / DAY) + 1);
+      weeklyAvg = logged / (span / 7);
+    }
+
+    const nextUnlock = UNLOCKS.find((u) => u.lv > level) || null;
+    const unlockHrsAway = nextUnlock ? Math.max(0, round1(hoursForLevel(nextUnlock.lv) - total)) : 0;
+    const pct = (total / goal) * 100;
+
+    return { logged, total, level, stage, levelPct, intoLevel, need, weekHours, streak, weeklyAvg, nextUnlock, unlockHrsAway, pct };
+  }, [entries, baseline, goal]);
+
+  // level-up detection
+  useEffect(() => {
+    if (!loaded) return;
+    if (ackLevel.current === null) { ackLevel.current = s.level; return; }
+    if (s.level > ackLevel.current) {
+      const from = ackLevel.current;
+      const gained = UNLOCKS.filter((u) => u.lv > from && u.lv <= s.level);
+      const prevStage = stageFor(from);
+      const evolved = prevStage.name !== s.stage.name ? s.stage.name : null;
+      setCelebrate({ level: s.level, gained, evolved });
+      ackLevel.current = s.level;
+    } else if (s.level < ackLevel.current) {
+      ackLevel.current = s.level;
+    }
+  }, [s.level, loaded]);
+
+  function addEntry() {
+    const h = parseFloat(hours);
+    if (!h || h <= 0) return;
+    const e = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, date: todayStr(), hours: round1(h), category: 'Working with Claude', note: '' };
+    setEntries((p) => [...p, e].sort((a, b) => (a.date < b.date ? 1 : -1)));
+    setHours('');
+  }
+  const deleteEntry = (id) => setEntries((p) => p.filter((e) => e.id !== id));
+  const bump = (n) => setHours((p) => { const v = Math.max(0, round1((parseFloat(p) || 0) + n)); return v ? String(v) : ''; });
+
+  const backupCode = () => JSON.stringify({ baseline, goal, entries });
+  async function copyBackup() {
+    const code = backupCode();
+    try { await navigator.clipboard.writeText(code); setIoMsg('Backup copied to clipboard'); }
+    catch (e) { setIoMsg('Select the text below and copy it manually'); }
+    setTimeout(() => setIoMsg(''), 3000);
+  }
+  function restore() {
+    try {
+      const d = JSON.parse(importText.trim());
+      if (Array.isArray(d.entries)) setEntries(d.entries);
+      if (typeof d.baseline === 'number') setBaseline(d.baseline);
+      if (typeof d.goal === 'number') setGoal(d.goal);
+      setImportText('');
+      setIoMsg('Restored');
+    } catch (e) { setIoMsg('That code could not be read'); }
+    setTimeout(() => setIoMsg(''), 3000);
+  }
+
+  const sorted = [...entries].sort((a, b) => (a.date < b.date ? 1 : -1));
+  const have = (k) => UNLOCKS.find((u) => u.key === k) && s.level >= UNLOCKS.find((u) => u.key === k).lv;
+  const upcoming = UNLOCKS.filter((u) => u.lv > s.level).slice(0, 4);
+  const earnedCount = UNLOCKS.filter((u) => s.level >= u.lv).length;
+
+  return (
+    <div style={{ background: C.bg, color: C.text, minHeight: '100vh', fontFamily: "'Hanken Grotesk', sans-serif" }}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap');
+        .disp{font-family:'Fraunces',Georgia,serif}.mono{font-family:'JetBrains Mono',monospace}
+        *{box-sizing:border-box}input,select,textarea{font-family:inherit}input:focus,select:focus,textarea:focus{outline:none}
+        @keyframes fillbar{from{width:0%}}
+        @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+        @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+        @keyframes twinkle{0%,100%{opacity:.2;transform:scale(.7)}50%{opacity:1;transform:scale(1)}}
+        @keyframes orbit{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+        @keyframes celebIn{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
+        @keyframes confetti{0%{transform:translateY(-10px) rotate(0);opacity:1}100%{transform:translateY(160px) rotate(320deg);opacity:0}}
+        .rise{animation:rise .6s cubic-bezier(.2,.7,.2,1) both}
+        .barfill{animation:fillbar 1s cubic-bezier(.2,.7,.2,1) both}
+        .floatg{animation:float 3.6s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+        .chip{transition:all .15s ease;cursor:pointer}.chip:active{transform:scale(.96)}
+        .ent{transition:background .15s ease}.ent:hover{background:${C.cardHi}}
+        .delbtn{opacity:.35;transition:opacity .15s ease;cursor:pointer}.ent:hover .delbtn{opacity:1}
+        .pbtn{transition:all .15s ease;cursor:pointer}.pbtn:hover{filter:brightness(1.08)}
+        ::placeholder{color:${C.faint}}
+        input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+        input[type=number]{-moz-appearance:textfield}
+        input[type=date]::-webkit-calendar-picker-indicator{filter:invert(.7) sepia(1) saturate(3) hue-rotate(5deg);cursor:pointer}
+      `}</style>
+
+      <div style={{ maxWidth: 680, margin: '0 auto', padding: '26px 18px 64px' }}>
+
+        <div className="rise" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+            <Sparkles size={18} style={{ color: C.accent }} />
+            <span className="mono" style={{ fontSize: 12, letterSpacing: 2, textTransform: 'uppercase', color: C.mute }}>Path to Mastery</span>
+          </div>
+          <button onClick={() => setShowSettings((v) => !v)} className="chip" style={{ background: 'transparent', border: `1px solid ${C.line}`, borderRadius: 9, padding: 8, color: C.mute, display: 'flex' }}>
+            <SettingsIcon size={16} />
+          </button>
+        </div>
+
+        {loaded && !storageOk && (
+          <div onClick={() => setShowSettings(true)} className="rise" style={{ background: '#3A1518', border: '1px solid #7A2A2E', borderRadius: 12, padding: '11px 14px', marginBottom: 14, fontSize: 12.5, color: '#F2C9CB', cursor: 'pointer' }}>
+            Auto-save is off on this device, so reloading will reset progress. Tap here, then copy your backup code to keep it safe.
+          </div>
+        )}
+
+        {/* Character scene */}
+        <div className="rise" style={{ animationDelay: '.05s', background: `radial-gradient(120% 90% at 50% 18%, ${s.stage.glow}1f, ${C.bg2} 58%, ${C.card})`, border: `1px solid ${C.line}`, borderRadius: 22, padding: '20px 22px 24px', marginBottom: 16, textAlign: 'center', position: 'relative', overflow: 'hidden' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="mono" style={{ fontSize: 11, color: C.mute, letterSpacing: 1 }}>{earnedCount}/{UNLOCKS.length} unlocked</span>
+            <span className="mono" style={{ fontSize: 11, color: C.mute, letterSpacing: 1 }}>{round1(s.total).toLocaleString()} / {goal.toLocaleString()} hrs</span>
+          </div>
+
+          <div style={{ height: 196, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '2px 0 6px' }}>
+            <Character level={s.level} stage={s.stage} have={have} />
+          </div>
+
+          <div className="disp" style={{ fontSize: 26, fontWeight: 600, lineHeight: 1 }}>{s.stage.name}</div>
+          <div className="mono" style={{ color: C.accentHi, fontSize: 13, marginTop: 6, letterSpacing: 1 }}>LEVEL {s.level}</div>
+
+          {/* XP bar to next level */}
+          <div style={{ marginTop: 14, position: 'relative', height: 11, background: '#06100E', borderRadius: 99, border: `1px solid ${C.line}`, overflow: 'hidden' }}>
+            <div className="barfill" style={{ width: `${s.levelPct}%`, height: '100%', borderRadius: 99, background: `linear-gradient(90deg, ${C.accent}, ${C.accentHi})`, boxShadow: `0 0 12px ${C.accent}77` }} />
+          </div>
+          <div style={{ marginTop: 7, fontSize: 12.5, color: C.mute }}>
+            <span className="mono" style={{ color: C.text }}>{round1(s.need - s.intoLevel)}</span> hrs to <span style={{ color: C.text }}>Level {s.level + 1}</span>
+            <span style={{ color: C.faint }}> ({s.pct < 0.1 ? s.pct.toFixed(2) : s.pct.toFixed(1)}% to 10,000)</span>
+          </div>
+
+          {s.nextUnlock && (
+            <div style={{ marginTop: 12, display: 'inline-flex', alignItems: 'center', gap: 7, background: C.card, border: `1px solid ${C.line}`, borderRadius: 99, padding: '6px 13px', fontSize: 12.5 }}>
+              <Lock size={12} style={{ color: C.faint }} />
+              <span style={{ color: C.mute }}>Next:</span>
+              <span style={{ color: C.text }}>{s.nextUnlock.label}</span>
+              <span className="mono" style={{ color: C.accent }}>{s.unlockHrsAway > 0 ? `${s.unlockHrsAway}h` : 'soon'}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Settings */}
+        {showSettings && (
+          <div className="rise" style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, padding: 18, marginBottom: 16 }}>
+            <div className="mono" style={{ fontSize: 11, letterSpacing: 1.5, textTransform: 'uppercase', color: C.mute, marginBottom: 14 }}>Settings</div>
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+              <label style={{ flex: 1, minWidth: 140 }}>
+                <div style={{ fontSize: 12, color: C.mute, marginBottom: 6 }}>Starting balance (hrs)</div>
+                <input type="number" value={baseline} onChange={(e) => setBaseline(Math.max(0, parseFloat(e.target.value) || 0))} style={inp()} />
+                <div style={{ fontSize: 11, color: C.faint, marginTop: 5 }}>Default 40 is an estimate of hours already spent, not a measured figure.</div>
+              </label>
+              <label style={{ flex: 1, minWidth: 140 }}>
+                <div style={{ fontSize: 12, color: C.mute, marginBottom: 6 }}>Goal (hrs)</div>
+                <input type="number" value={goal} onChange={(e) => setGoal(Math.max(1, parseFloat(e.target.value) || GOAL_DEFAULT))} style={inp()} />
+                <div style={{ fontSize: 11, color: C.faint, marginTop: 5 }}>10,000 is a heuristic, not a hard law. Practice quality matters more.</div>
+              </label>
+            </div>
+
+            <div style={{ height: 1, background: C.line, margin: '16px 0' }} />
+            <div className="mono" style={{ fontSize: 11, letterSpacing: 1.5, textTransform: 'uppercase', color: C.mute, marginBottom: 8 }}>Backup &amp; restore</div>
+            <div style={{ fontSize: 12, color: C.faint, marginBottom: 10 }}>
+              {storageOk
+                ? 'Auto-save is on for this device. Still, copy a backup now and then so you can move it between devices or never lose it.'
+                : 'Auto-save is NOT available on this device, so progress will reset when you reload. Copy your backup code and keep it safe. Paste it back any time to restore.'}
+            </div>
+            <textarea readOnly value={backupCode()} onFocus={(e) => e.target.select()} style={{ ...inp(), height: 56, resize: 'none', fontFamily: "'JetBrains Mono', monospace", fontSize: 11 }} />
+            <button onClick={copyBackup} className="pbtn" style={{ marginTop: 8, width: '100%', background: C.cardHi, color: C.text, border: `1px solid ${C.line}`, borderRadius: 10, padding: '10px 0', fontSize: 13, fontWeight: 700 }}>Copy backup code</button>
+            <textarea value={importText} onChange={(e) => setImportText(e.target.value)} placeholder="Paste a backup code here to restore" style={{ ...inp(), height: 48, resize: 'none', marginTop: 10, fontFamily: "'JetBrains Mono', monospace", fontSize: 11 }} />
+            <button onClick={restore} disabled={!importText.trim()} className="pbtn" style={{ marginTop: 8, width: '100%', background: importText.trim() ? C.accent : C.cardHi, color: importText.trim() ? '#04211C' : C.faint, border: 'none', borderRadius: 10, padding: '10px 0', fontSize: 13, fontWeight: 700 }}>Restore from code</button>
+            {ioMsg && <div style={{ marginTop: 8, fontSize: 12, color: C.accentHi, textAlign: 'center' }}>{ioMsg}</div>}
+          </div>
+        )}
+        <div className="rise" style={{ animationDelay: '.1s', background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, padding: 18, marginBottom: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+            <div className="mono" style={{ fontSize: 11, letterSpacing: 1.5, textTransform: 'uppercase', color: C.mute }}>Add hours today</div>
+            <div className="mono" style={{ fontSize: 11, color: C.faint }}>{new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</div>
+          </div>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'stretch' }}>
+            <button onClick={() => bump(-0.5)} className="chip" style={{ width: 48, background: C.cardHi, border: `1px solid ${C.line}`, color: C.text, borderRadius: 11, fontSize: 22, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>−</button>
+            <input type="number" step="0.25" min="0" inputMode="decimal" placeholder="0" value={hours} onChange={(e) => setHours(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addEntry()} style={{ flex: 1, minWidth: 0, background: '#06100E', border: `1px solid ${C.line}`, borderRadius: 11, color: C.text, fontSize: 30, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", textAlign: 'center', padding: '10px 0' }} />
+            <button onClick={() => bump(0.5)} className="chip" style={{ width: 48, background: C.cardHi, border: `1px solid ${C.line}`, color: C.text, borderRadius: 11, fontSize: 22, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>+</button>
+          </div>
+          <button onClick={addEntry} disabled={!hours || parseFloat(hours) <= 0} className="pbtn" style={{ marginTop: 12, width: '100%', background: (!hours || parseFloat(hours) <= 0) ? C.cardHi : C.accent, color: (!hours || parseFloat(hours) <= 0) ? C.faint : '#04211C', border: 'none', borderRadius: 11, padding: '14px 0', fontSize: 16, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7 }}>
+            <Plus size={18} /> Log
+          </button>
+        </div>
+
+        {/* Stats */}
+        <div className="rise" style={{ animationDelay: '.15s', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 11, marginBottom: 16 }}>
+          <Stat icon={<TrendingUp size={15} />} label="This week" value={round1(s.weekHours)} unit="hrs" />
+          <Stat icon={<Flame size={15} />} label="Streak" value={s.streak} unit={s.streak === 1 ? 'day' : 'days'} hot={s.streak >= 2} />
+          <Stat icon={<CalendarClock size={15} />} label="Pace" value={round1(s.weeklyAvg)} unit="h/wk" />
+        </div>
+
+        {/* Calendar */}
+        <div className="rise" style={{ animationDelay: '.18s', background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, padding: 18, marginBottom: 16 }}>
+          <Calendar entries={entries} month={calMonth} setMonth={setCalMonth} />
+        </div>
+
+        {/* Unlock track */}
+        <div className="rise" style={{ animationDelay: '.2s', background: C.card, border: `1px solid ${C.line}`, borderRadius: 16, padding: 18, marginBottom: 16 }}>
+          <div className="mono" style={{ fontSize: 11, letterSpacing: 1.5, textTransform: 'uppercase', color: C.mute, marginBottom: 14 }}>Coming up</div>
+          {upcoming.length === 0 && <div style={{ color: C.accentHi, fontSize: 14 }}>Every weapon forged. The beast is complete.</div>}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+            {upcoming.map((u, i) => (
+              <div key={u.key} style={{ display: 'flex', alignItems: 'center', gap: 11, opacity: i === 0 ? 1 : 0.55 }}>
+                <div style={{ width: 30, height: 30, borderRadius: 99, background: i === 0 ? `${C.accent}22` : C.cardHi, border: `1px solid ${i === 0 ? C.accent : C.line}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <Lock size={13} style={{ color: i === 0 ? C.accent : C.faint }} />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 14, color: C.text }}>{u.label}</div>
+                  <div className="mono" style={{ fontSize: 11, color: C.faint }}>Level {u.lv}</div>
+                </div>
+                <div className="mono" style={{ fontSize: 12.5, color: i === 0 ? C.accent : C.faint }}>{Math.max(0, round1(hoursForLevel(u.lv) - s.total))}h</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Sessions */}
+        <div className="rise" style={{ animationDelay: '.25s' }}>
+          <div className="mono" style={{ fontSize: 11, letterSpacing: 1.5, textTransform: 'uppercase', color: C.mute, marginBottom: 12, paddingLeft: 4, display: 'flex', justifyContent: 'space-between' }}>
+            <span>Sessions</span>
+            <span style={{ color: C.faint }}>{entries.length} logged | {round1(s.logged)} hrs</span>
+          </div>
+          {sorted.length === 0 && (
+            <div style={{ textAlign: 'center', color: C.faint, padding: '34px 0', border: `1px dashed ${C.line}`, borderRadius: 14, fontSize: 14 }}>
+              No sessions yet. Your first entry stirs the beast.
+            </div>
+          )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {sorted.map((e) => (
+              <div key={e.id} className="ent" style={{ display: 'flex', alignItems: 'center', gap: 12, background: C.card, border: `1px solid ${C.line}`, borderRadius: 12, padding: '12px 14px' }}>
+                <div style={{ width: 9, height: 9, borderRadius: 99, background: C.accent, flexShrink: 0 }} />
+                <div style={{ flex: 1, minWidth: 0, fontSize: 14 }}>{parseDate(e.date).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</div>
+                <div className="mono" style={{ fontSize: 15, color: C.accentHi, flexShrink: 0 }}>{round1(e.hours)}h</div>
+                <Trash2 size={15} className="delbtn" onClick={() => deleteEntry(e.id)} style={{ color: '#C7766A', flexShrink: 0 }} />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ textAlign: 'center', marginTop: 30, fontSize: 11.5, color: C.faint, lineHeight: 1.6 }}>
+          The beast grows with consistency,<br />not with any single big day.
+        </div>
+      </div>
+
+      {/* Celebration */}
+      {celebrate && (
+        <div onClick={() => setCelebrate(null)} style={{ position: 'fixed', inset: 0, background: '#0c0a08cc', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: 20 }}>
+          {[...Array(14)].map((_, i) => (
+            <span key={i} style={{ position: 'absolute', top: '38%', left: `${12 + i * 6}%`, width: 7, height: 11, background: [C.accent, C.accentHi, '#5EEAD4', '#38BDF8'][i % 4], borderRadius: 2, animation: `confetti ${1 + (i % 5) * 0.25}s ease-in ${(i % 4) * 0.08}s both` }} />
+          ))}
+          <div style={{ animation: 'celebIn .4s cubic-bezier(.2,.8,.2,1) both', background: `radial-gradient(120% 90% at 50% 10%, ${s.stage.glow}26, ${C.card} 60%)`, border: `1px solid ${C.accent}66`, borderRadius: 22, padding: '26px 28px', textAlign: 'center', maxWidth: 320, boxShadow: `0 0 60px ${C.accent}33` }}>
+            <div style={{ height: 130, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Character level={celebrate.level} stage={stageFor(celebrate.level)} have={(k) => { const u = UNLOCKS.find((x) => x.key === k); return u && celebrate.level >= u.lv; }} scale={0.78} />
+            </div>
+            <div className="mono" style={{ color: C.accentHi, fontSize: 12, letterSpacing: 2, marginTop: 4 }}>LEVEL {celebrate.level}</div>
+            {celebrate.evolved
+              ? <div className="disp" style={{ fontSize: 24, fontWeight: 600, marginTop: 4 }}>Evolved into {celebrate.evolved}</div>
+              : <div className="disp" style={{ fontSize: 24, fontWeight: 600, marginTop: 4 }}>Level up</div>}
+            {celebrate.gained.length > 0 && (
+              <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 7 }}>
+                {celebrate.gained.map((g) => (
+                  <div key={g.key} style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'center', fontSize: 13.5, color: C.text }}>
+                    <Check size={14} style={{ color: C.accent }} /> {g.label}
+                  </div>
+                ))}
+              </div>
+            )}
+            <button onClick={() => setCelebrate(null)} className="pbtn" style={{ marginTop: 20, background: C.accent, color: '#04211C', border: 'none', borderRadius: 10, padding: '11px 26px', fontSize: 14, fontWeight: 700 }}>Keep going</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- The evolving creature ----------
+function Character({ level, stage, have, scale = 1 }) {
+  const glow = stage.glow, body = stage.body;
+  const bodyDark = shade(body, -26), belly = shade(body, 18);
+  const tier = level < 6 ? 0 : level < 38 ? 1 : level < 141 ? 2 : 3;
+  const g = Math.max(0, Math.min(1, (level - 1) / 120));
+  const cx = 110, ground = 196;
+  const bodyW = 48 + 32 * g + (have('broaden') ? 4 : 0) + (have('bulk') ? 7 : 0);
+  const bodyH = 58 + 40 * g;
+  const shoulderY = ground - bodyH * 0.86;
+  const bellyY = ground - 10;
+  const auraOp = have('apex') ? 0.7 : have('aura') ? 0.5 : tier >= 2 ? 0.28 : tier >= 1 ? 0.16 : 0.08;
+  const glowTip = have('aura') || tier >= 2;
+  const clawMul = have('hugeclaws') ? 1.9 : have('bigclaws') ? 1.45 : 1;
+
+  const back = [];   // behind body
+  const front = [];  // body + front
+
+  // BACK QUILLS (the signature spiky mane)
+  if (have('quills')) {
+    let qcount = Math.round(4 + 9 * g + tier) + (have('mane2') ? 2 : 0) + (have('quills3') ? 3 : 0) + (have('apexspikes') ? 3 : 0);
+    const qlen = 16 + 34 * g;
+    for (let i = 0; i < qcount; i++) {
+      const frac = qcount > 1 ? i / (qcount - 1) : 0.5;
+      const A = ((222 + 96 * frac) * Math.PI) / 180;
+      const dx = Math.cos(A), dy = Math.sin(A);
+      const center = 1 - Math.abs(frac - 0.5) * 2;
+      const bx = cx + (frac - 0.5) * bodyW * 0.98;
+      const by = shoulderY - 2 - center * 14;
+      const L = qlen * (0.6 + 0.65 * center);
+      const tx = bx + dx * L, ty = by + dy * L;
+      const px = -dy, py = dx, w = 4 + 3.5 * g;
+      back.push(<polygon key={'q' + i} points={`${bx - px * w / 2},${by - py * w / 2} ${tx},${ty} ${bx + px * w / 2},${by + py * w / 2}`} fill="url(#bodyg)" />);
+      const mx = bx + dx * L * 0.5, my = by + dy * L * 0.5;
+      back.push(<polygon key={'qt' + i} points={`${mx - px * w * 0.32},${my - py * w * 0.32} ${tx},${ty} ${mx + px * w * 0.32},${my + py * w * 0.32}`} fill={glowTip ? glow : bodyDark} opacity={glowTip ? 0.9 : 1} />);
+    }
+  }
+
+  // TAIL
+  if (have('tail')) {
+    const tlen = 26 + (tier >= 1 ? 44 * g : 10);
+    const tbx = cx + bodyW * 0.34, tby = bellyY - 4;
+    const tipx = tbx + tlen, tipy = tby - tlen * 0.45;
+    back.push(<polygon key="tail" points={`${tbx},${tby - 12} ${tbx + tlen * 0.5},${tby - 20 - tlen * 0.08} ${tipx},${tipy} ${tipx - 5},${tipy + 9} ${tbx + tlen * 0.4},${tby + 2} ${tbx},${tby + 8}`} fill="url(#bodyg)" />);
+    if (have('tailspikes')) {
+      const sp = Math.round(3 + 4 * g);
+      for (let i = 0; i < sp; i++) {
+        const f = (i + 0.5) / sp, sx = tbx + (tipx - tbx) * f, sy = (tby - 14) + (tipy - (tby - 14)) * f;
+        back.push(<polygon key={'ts' + i} points={`${sx - 3},${sy} ${sx + 6},${sy - 12 - 8 * g} ${sx + 3},${sy}`} fill={glowTip ? glow : bodyDark} opacity={glowTip ? 0.9 : 1} />);
+      }
+    }
+  }
+
+  // HIND LEGS
+  const legW = 16 + 9 * g;
+  for (const s of [-1, 1]) {
+    const lx = cx + s * bodyW * 0.26;
+    front.push(<polygon key={'leg' + s} points={`${lx - legW / 2},${bellyY - 6} ${lx + legW / 2},${bellyY - 6} ${lx + legW * 0.4},${ground} ${lx - legW * 0.4},${ground}`} fill="url(#bodyg)" />);
+    for (const c of [-1, 0, 1]) {
+      const fx = lx + c * legW * 0.32;
+      front.push(<polygon key={`ft${s}${c}`} points={`${fx - 2.2},${ground} ${fx},${ground + 9} ${fx + 2.2},${ground}`} fill="#DFF7F4" />);
+    }
+  }
+
+  // TORSO
+  front.push(<ellipse key="torso" cx={cx} cy={(shoulderY - 6 + bellyY + 6) / 2} rx={bodyW / 2} ry={(bellyY + 6 - (shoulderY - 6)) / 2} fill="url(#bodyg)" />);
+  if (g > 0.15) {
+    const r = 9 + 11 * g;
+    front.push(<circle key="shL" cx={cx - bodyW / 2 - 3 + r} cy={shoulderY - 2 + r} r={r} fill="url(#bodyg)" />);
+    front.push(<circle key="shR" cx={cx + bodyW / 2 + 3 - r} cy={shoulderY - 2 + r} r={r} fill="url(#bodyg)" />);
+  }
+  front.push(<ellipse key="belly" cx={cx} cy={(bellyY - bodyH * 0.5 + bellyY + 4) / 2} rx={bodyW * 0.33} ry={(bellyY + 4 - (bellyY - bodyH * 0.5)) / 2} fill={belly} opacity="0.85" />);
+  const segs = have('spineridge') ? 4 : 3;
+  for (let k = 0; k < segs; k++) {
+    const yy = bellyY - 6 - k * 9;
+    front.push(<line key={'seg' + k} x1={cx - bodyW * 0.26} y1={yy} x2={cx + bodyW * 0.26} y2={yy} stroke={bodyDark} strokeWidth="2" strokeLinecap="round" opacity="0.7" />);
+  }
+
+  // ARMS + CLAWS
+  for (const s of [-1, 1]) {
+    const sx = cx + s * bodyW * 0.44, sy = shoulderY + 10;
+    const hx = cx + s * bodyW * 0.22, hy = bellyY - 8;
+    front.push(<path key={'arm' + s} d={`M${sx} ${sy} Q${cx + s * bodyW * 0.5} ${(sy + hy) / 2} ${hx} ${hy}`} stroke="url(#bodyg)" strokeWidth={11 + 8 * g} fill="none" strokeLinecap="round" />);
+    const cl = (7 + 13 * g) * clawMul;
+    for (const c of [-1, 0, 1]) {
+      const bxp = hx + c * 5;
+      front.push(<polygon key={`cl${s}${c}`} points={`${bxp - 2.6},${hy + 4} ${bxp - s * cl * 0.3},${hy + 4 + cl} ${bxp + 2.6},${hy + 4}`} fill="#E6FBFB" />);
+    }
+  }
+
+  // HEAD
+  const headR = 17 + 10 * g, hcx = cx, hcy = shoulderY - 2;
+  const sn = 6 + tier * 5 + 8 * g;
+  front.push(<polygon key="snout" points={`${hcx - headR * 0.5},${hcy + headR * 0.25} ${hcx + headR * 0.5},${hcy + headR * 0.25} ${hcx + headR * 0.26},${hcy + headR * 0.5 + sn} ${hcx - headR * 0.26},${hcy + headR * 0.5 + sn}`} fill="url(#bodyg)" />);
+  front.push(<ellipse key="head" cx={hcx} cy={hcy} rx={headR} ry={headR} fill="url(#bodyg)" />);
+
+  // horns (always a small pair once awake, growing into big curved horns)
+  if (have('awake')) {
+    const hl = (have('horns') ? 16 : 7) + 11 * g;
+    for (const s of [-1, 1]) {
+      const bx = hcx + s * headR * 0.52, by = hcy - headR * 0.55;
+      front.push(<polygon key={'horn' + s} points={`${bx},${by + 6} ${bx + s * 4},${by - hl} ${bx + s * 9},${by + 2}`} fill={bodyDark} />);
+    }
+  }
+  // jaw spikes
+  if (have('jawspikes')) {
+    for (const s of [-1, 1]) {
+      const jx = hcx + s * headR * 0.7, jy = hcy + headR * 0.45;
+      front.push(<polygon key={'jaw' + s} points={`${jx},${jy} ${jx + s * (10 + 6 * g)},${jy + 4} ${jx},${jy + 8}`} fill={bodyDark} />);
+    }
+  }
+
+  // fangs
+  if (have('fangs')) {
+    const fy = hcy + headR * 0.5 + sn;
+    front.push(<polygon key="fangL" points={`${hcx - 6},${fy - 3} ${hcx - 4},${fy + 7} ${hcx - 2},${fy - 3}`} fill="#EEFFFC" />);
+    front.push(<polygon key="fangR" points={`${hcx + 2},${fy - 3} ${hcx + 4},${fy + 7} ${hcx + 6},${fy - 3}`} fill="#EEFFFC" />);
+  }
+  // brow + eyes
+  for (const s of [-1, 1]) {
+    const ex = hcx + s * headR * 0.42, ey = hcy - 1;
+    front.push(<path key={'brow' + s} d={`M${ex - s * 7} ${ey - 7} Q${ex} ${ey - 9} ${ex + s * 7} ${ey - 4}`} stroke={bodyDark} strokeWidth="3" fill="none" strokeLinecap="round" />);
+    if (have('awake')) {
+      front.push(<circle key={'eg' + s} cx={ex} cy={ey} r={5 + 2 * g} fill={glow} opacity="0.45" />);
+      front.push(<polygon key={'eye' + s} points={`${ex - 6 * s},${ey - 3} ${ex + 6 * s},${ey - 1} ${ex + 4 * s},${ey + 5} ${ex - 6 * s},${ey + 3}`} fill="#EAFFFB" />);
+      front.push(<polygon key={'pup' + s} points={`${ex - 1 * s},${ey - 1} ${ex + 4 * s},${ey} ${ex + 3 * s},${ey + 3} ${ex - 1 * s},${ey + 2}`} fill={glow} />);
+    } else {
+      front.push(<line key={'ec' + s} x1={ex - 5} y1={ey} x2={ex + 5} y2={ey} stroke="#0c1a18" strokeWidth="2.5" strokeLinecap="round" />);
+    }
+  }
+
+  return (
+    <svg width={220 * scale} height={210 * scale} viewBox="0 0 220 210">
+      <defs>
+        <radialGradient id="aura" cx="50%" cy="44%" r="54%">
+          <stop offset="0%" stopColor={glow} stopOpacity={auraOp} />
+          <stop offset="72%" stopColor={glow} stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="bodyg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={shade(body, 16)} />
+          <stop offset="100%" stopColor={shade(body, -24)} />
+        </linearGradient>
+      </defs>
+      <rect x="0" y="0" width="220" height="210" fill="url(#aura)" />
+
+      {have('apex') && (
+        <g style={{ transformOrigin: '110px 120px', animation: 'orbit 14s linear infinite' }}>
+          {[0, 90, 180, 270].map((a) => {
+            const r = 96, x = 110 + r * Math.cos((a * Math.PI) / 180), y = 120 + r * Math.sin((a * Math.PI) / 180);
+            return <circle key={a} cx={x} cy={y} r="3" fill={glow} />;
+          })}
+        </g>
+      )}
+
+      <g className="floatg">
+        {back}
+        {front}
+        {(have('aura') || have('apex')) && [...Array(have('apex') ? 9 : 5)].map((_, i) => {
+          const n = have('apex') ? 9 : 5, ang = (i / n) * Math.PI * 2;
+          const x = 110 + 80 * Math.cos(ang), y = 120 + 74 * Math.sin(ang);
+          return <circle key={'sp' + i} cx={x} cy={y} r="2.6" fill={glow} style={{ animation: `twinkle ${1.5 + (i % 3) * 0.5}s ease-in-out ${i * 0.18}s infinite` }} />;
+        })}
+      </g>
+    </svg>
+  );
+}
+
+function Calendar({ entries, month, setMonth }) {
+  const byDate = useMemo(() => {
+    const m = {};
+    entries.forEach((e) => { m[e.date] = (m[e.date] || 0) + (Number(e.hours) || 0); });
+    return m;
+  }, [entries]);
+
+  const { y, m } = month;
+  const first = new Date(y, m, 1);
+  const offset = (first.getDay() + 6) % 7; // Monday-first
+  const days = new Date(y, m + 1, 0).getDate();
+  const cells = [];
+  for (let i = 0; i < offset; i++) cells.push(null);
+  for (let d = 1; d <= days; d++) cells.push(d);
+
+  const today = todayStr();
+  const pad = (n) => String(n).padStart(2, '0');
+  const prefix = `${y}-${pad(m + 1)}`;
+  const monthTotal = Object.keys(byDate).filter((k) => k.startsWith(prefix)).reduce((a, k) => a + byDate[k], 0);
+  const studied = Object.keys(byDate).filter((k) => k.startsWith(prefix) && byDate[k] > 0).length;
+  const label = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  const WD = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+  const prev = () => setMonth(m === 0 ? { y: y - 1, m: 11 } : { y, m: m - 1 });
+  const next = () => setMonth(m === 11 ? { y: y + 1, m: 0 } : { y, m: m + 1 });
+
+  return (
+    <div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+        <button onClick={prev} className="chip" style={{ background: C.cardHi, border: `1px solid ${C.line}`, borderRadius: 9, padding: 7, color: C.mute, display: 'flex' }}><ChevronLeft size={15} /></button>
+        <div style={{ textAlign: 'center' }}>
+          <div className="disp" style={{ fontSize: 17, fontWeight: 600 }}>{label}</div>
+          <div className="mono" style={{ fontSize: 11, color: C.faint, marginTop: 2 }}>{studied} day{studied === 1 ? '' : 's'} | {round1(monthTotal)} hrs</div>
+        </div>
+        <button onClick={next} className="chip" style={{ background: C.cardHi, border: `1px solid ${C.line}`, borderRadius: 9, padding: 7, color: C.mute, display: 'flex' }}><ChevronRight size={15} /></button>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 5 }}>
+        {WD.map((w, i) => (
+          <div key={i} className="mono" style={{ textAlign: 'center', fontSize: 10.5, color: C.faint, paddingBottom: 2 }}>{w}</div>
+        ))}
+        {cells.map((d, i) => {
+          if (d === null) return <div key={`b${i}`} />;
+          const ds = `${y}-${pad(m + 1)}-${pad(d)}`;
+          const h = byDate[ds] || 0;
+          const isToday = ds === today;
+          const op = h > 0 ? Math.min(1, 0.32 + (h / 4) * 0.68) : 0;
+          return (
+            <div key={ds} title={h > 0 ? `${round1(h)} hrs` : 'No session'}
+              style={{
+                aspectRatio: '1 / 1', borderRadius: 9, position: 'relative',
+                background: h > 0 ? `rgba(45,212,191,${op})` : '#06100E',
+                border: `1px solid ${isToday ? C.accentHi : h > 0 ? 'transparent' : C.line}`,
+                color: h > 0 ? '#04211C' : C.faint, fontSize: 12.5,
+                fontFamily: "'JetBrains Mono', monospace", fontWeight: h > 0 ? 700 : 400,
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+              }}>
+              {d}
+            </div>
+          );
+        })}
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, marginTop: 12, fontSize: 11, color: C.faint }}>
+        <span>Less</span>
+        {[0.2, 0.45, 0.7, 1].map((o, i) => (
+          <span key={i} style={{ width: 12, height: 12, borderRadius: 3, background: `rgba(45,212,191,${o})` }} />
+        ))}
+        <span>More</span>
+      </div>
+    </div>
+  );
+}
+
+function Stat({ icon, label, value, unit, hot }) {
+  return (
+    <div style={{ background: C.card, border: `1px solid ${hot ? '#C7766A55' : C.line}`, borderRadius: 14, padding: '13px 12px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: hot ? '#E08B4D' : C.mute, marginBottom: 7 }}>
+        {icon}<span style={{ fontSize: 11.5 }}>{label}</span>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
+        <span className="mono" style={{ fontSize: 22, fontWeight: 700, color: C.text }}>{value}</span>
+        <span style={{ fontSize: 11, color: C.faint }}>{unit}</span>
+      </div>
+    </div>
+  );
+}
+
+function inp() {
+  return { width: '100%', background: '#06100E', border: `1px solid ${C.line}`, borderRadius: 10, padding: '11px 12px', color: C.text, fontSize: 14 };
+}
+
+// lighten (+) or darken (-) a hex color by an amount
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  let r = (n >> 16) + amt, g = ((n >> 8) & 255) + amt, b = (n & 255) + amt;
+  r = Math.max(0, Math.min(255, r)); g = Math.max(0, Math.min(255, g)); b = Math.max(0, Math.min(255, b));
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+}
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(React.createElement(MasteryTracker));
+
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () { navigator.serviceWorker.register('./sw.js').catch(function(){}); });
+}
+</script>
+</body>
+</html>
